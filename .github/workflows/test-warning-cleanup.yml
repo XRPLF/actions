@@ -1,0 +1,33 @@
+name: Test PR commit warning cleanup
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/check-pr-commits.yml"
+      - ".github/workflows/test-warning-cleanup.yml"
+      - "check-pr-commits/**"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/check-pr-commits.yml"
+      - ".github/workflows/test-warning-cleanup.yml"
+      - "check-pr-commits/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-warning-cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Run offline regression tests
+        run: python3 -m unittest discover -s check-pr-commits -v
