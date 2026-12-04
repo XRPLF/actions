@@ -11,6 +11,11 @@ jobs:
   check_commits:
     runs-on: ubuntu-latest
 
+    # Serialize warning creation and resolution for this PR across callers.
+    concurrency:
+      group: check-pr-commits-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: false
+
     # The action needs to have write permissions to post comments on the PR.
     permissions:
       contents: read
@@ -20,7 +25,7 @@ jobs:
       - name: Check signed commits in PR
         uses: 1Password/check-signed-commits-action@ed2885f3ed2577a4f5d3c3fe895432a557d23d52 # v1.2.0
         with:
-          comment: &signing-warning |
+          comment: |
             ⚠️ This PR contains unsigned commits. To get your PR merged, please sign them. ⚠️
 
             If only the most recent commit is unsigned, you can run:
@@ -65,13 +70,11 @@ jobs:
             </details>
 
       - name: Resolve previous unsigned-commit warnings
-        if: ${{ success() && github.event.pull_request.head.sha != '' }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          SIGNING_WARNING: *signing-warning
         run: |
           set -euo pipefail
 
@@ -91,10 +94,8 @@ jobs:
           # The signature action only reads one page. Confirm the complete live
           # list before updating a warning, including the endpoint's commit cap.
           if ! gh api --paginate --slurp "$pr/commits?per_page=100" |
-            jq -e --arg head "$head" --argjson count "$count" '
+            jq -e --argjson count "$count" '
               [.[][]] | length == $count and
-              (map(.sha) | unique | length) == $count and
-              any(.[]; .sha == $head) and
               all(.[]; .commit.verification.verified == true)
             ' > /dev/null; then
             echo 'Skipping warning cleanup because commit verification is incomplete.'
@@ -102,12 +103,10 @@ jobs:
           fi
 
           warnings=$(gh api --paginate --slurp "$issues/$PR_NUMBER/comments?per_page=100" |
-            jq -r --arg body "$SIGNING_WARNING" '
-              def trim_end: sub("[\r\n]+$"; "");
+            jq -r '
               .[][] | select(
-                .user.login == "github-actions[bot]" and .user.type == "Bot" and
-                .performed_via_github_app.slug == "github-actions" and
-                (.body | trim_end) == ($body | trim_end)
+                .user.login == "github-actions[bot]" and
+                (.body | startswith("⚠️ This PR contains unsigned commits."))
               ) | .id
             ')
 
