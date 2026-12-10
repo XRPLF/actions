@@ -4,13 +4,14 @@ Reusable workflows and actions for XRPLF repos
 
 ## Available Actions
 
+- `check-pr-description`: Checks that the Pull Request description is not empty and differs from the Pull Request template.
 - `cleanup-workspace`: Cleans up the GitHub Actions workspace, should be used for self-hosted runners before running any steps.
 - `create-issue`: Creates an issue in the repository with a specified title and body.
 - `get-nproc`: Retrieves the number of processing units available on the runner.
 - `prepare-runner`: Prepares the GitHub Actions runner environment for subsequent steps.
 - `print-build-env`: Prints environment related to the build process.
 - `release-info`: Derives the release channel (`stable`, `rc`, `beta`, `custom`, `develop` or `private`) and the package release number for a build.
-  A final release tag is `stable` even in a non-public repository, where any other build is `private`.
+  Any build from a non-public repository is `private`, even a release tag.
 
 ## Available Git Actions
 
@@ -24,7 +25,7 @@ Reusable workflows and actions for XRPLF repos
 - `check-pr-commits.yml`: Checks the commits in Pull Requests are signed.
 - `check-pr-title.yml`: Checks the title of Pull Requests against a specified pattern.
 - `determine-tidy-files.yml`: Determines which files have been modified in a Pull Request and sets an output variables with the list of those files.
-- `pre-commit.yml`: Runs `pre-commit` checks on code changes.
+- `pre-commit.yml`: Runs `pre-commit` checks on code changes. The optional `setup_command` input runs a shell command before the hooks, for example to install the tools that local hooks call.
 - `pre-commit-autoupdate.yml`: Runs `pre-commit autoupdate` to update pre-commit hooks.
 - `sync-branches-tags.yml`: Synchronizes branches and tags between two repositories.
 
