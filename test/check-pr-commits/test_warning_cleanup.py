@@ -10,8 +10,7 @@ import textwrap
 import unittest
 
 
-
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 WORKFLOW = REPO / ".github/workflows/check-pr-commits.yml"
 WORKFLOW_TEXT = WORKFLOW.read_text()
 # Extract the actual cleanup run block, rather than duplicating its logic.
@@ -21,46 +20,7 @@ WARNING = "⚠️ This PR contains unsigned commits. To get your PR merged, plea
 HEAD = "a" * 40
 BASE = "b" * 40
 
-FAKE_GH = """
-import json
-import os
-from pathlib import Path
-import sys
-
-args = sys.argv[1:]
-fixture = Path(os.environ["LOCAL_GITHUB_FIXTURE"])
-state = json.loads(fixture.read_text())
-
-if args == ["api", "repos/XRPLF/actions/pulls/210", "--jq", "[.head.sha, .base.sha, .commits] | @tsv"]:
-    revisions = state["revisions"]
-    head, base, count = revisions.pop(0) if len(revisions) > 1 else revisions[0]
-    print(f"{head}\t{base}\t{count}")
-elif args == ["api", "--paginate", "--slurp", "repos/XRPLF/actions/pulls/210/commits?per_page=100"]:
-    if state.get("commit_api_fails"):
-        sys.exit(1)
-    print(json.dumps(state["commit_pages"]))
-elif args == ["api", "--paginate", "--slurp", "repos/XRPLF/actions/issues/210/comments?per_page=100"]:
-    print(json.dumps(state["comment_pages"]))
-elif (
-    args[:4] == ["api", "--method", "PATCH", "--silent"]
-    and args[4].startswith("repos/XRPLF/actions/issues/comments/")
-    and args[5] == "--raw-field"
-    and args[6].startswith("body=")
-):
-    comment_id = int(args[4].rsplit("/", 1)[1])
-    body = args[6][len("body="):]
-    for comment in (comment for page in state["comment_pages"] for comment in page):
-        if comment["id"] == comment_id:
-            comment["body"] = body
-            state["updates"].append(comment_id)
-            break
-    else:
-        sys.exit("Unexpected comment ID")
-else:
-    sys.exit(f"Unexpected GitHub API command: {args!r}")
-
-fixture.write_text(json.dumps(state))
-""".lstrip()
+FAKE_GH = Path(__file__).with_name("fake_gh.py")
 
 
 def commit(sha, verified):
@@ -82,7 +42,7 @@ class WarningCleanupTests(unittest.TestCase):
         self.addCleanup(sandbox.cleanup)
         path = Path(sandbox.name)
         stub = path / "gh"
-        stub.write_text(f"#!{sys.executable}\n{FAKE_GH}")
+        stub.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE_GH}" "$@"\n')
         stub.chmod(0o700)
         self.fixture = path / "state.json"
         self.fixture.write_text(json.dumps({

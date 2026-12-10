@@ -4,21 +4,25 @@ on:
   pull_request:
     paths:
       - ".github/workflows/check-pr-commits.yml"
-      - ".github/workflows/test-warning-cleanup.yml"
-      - "check-pr-commits/**"
+      - ".github/workflows/test-check-pr-commits-cleanup.yml"
+      - "test/check-pr-commits/**"
   push:
     branches: [main]
     paths:
       - ".github/workflows/check-pr-commits.yml"
-      - ".github/workflows/test-warning-cleanup.yml"
-      - "check-pr-commits/**"
+      - ".github/workflows/test-check-pr-commits-cleanup.yml"
+      - "test/check-pr-commits/**"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  test-warning-cleanup:
+  test-check-pr-commits-cleanup:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -30,4 +34,4 @@ jobs:
         with:
           python-version: "3.14"
       - name: Run offline regression tests
-        run: python3 -m unittest discover -s check-pr-commits -v
+        run: python3 -m unittest discover -s test/check-pr-commits -v

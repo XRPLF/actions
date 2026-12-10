@@ -3,7 +3,7 @@
 Run from the repository root:
 
 ```sh
-python3 -m unittest discover -s check-pr-commits -v
+python3 -m unittest discover -s test/check-pr-commits -v
 ```
 
 Requires Python 3.9+, Bash, and jq. No Python packages, GitHub credentials,
