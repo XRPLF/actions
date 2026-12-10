@@ -175,7 +175,7 @@ runs:
         # Download rustup-init.exe directly (the sh.rustup.rs wrapper auto-detects
         # --default-host as gnu in bash, causing a duplicate-flag error if we override it)
         curl --proto '=https' --tlsv1.2 -sSf -o rustup-init.exe https://win.rustup.rs/x86_64
-        ./rustup-init.exe -y --default-toolchain=1.99.1 --default-host=x86_64-pc-windows-msvc
+        ./rustup-init.exe -y --default-toolchain=1.100.1 --default-host=x86_64-pc-windows-msvc
         rm -f rustup-init.exe
 
     - name: Install cargo tools (macOS and Windows)
