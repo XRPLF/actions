@@ -11,6 +11,11 @@ jobs:
   check_commits:
     runs-on: ubuntu-latest
 
+    # Serialize warning creation and resolution for this PR across callers.
+    concurrency:
+      group: check-pr-commits-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: false
+
     # The action needs to have write permissions to post comments on the PR.
     permissions:
       contents: read
@@ -63,3 +68,54 @@ jobs:
             You can also sign commits using 1Password, which lets you sign commits with biometrics without the signing key leaving the local 1Password process.
             See [use 1Password to sign your commits](https://developer.1password.com/docs/ssh/git-commit-signing/).
             </details>
+
+      - name: Resolve previous unsigned-commit warnings
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+
+          pr="repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}"
+          issues="repos/${GITHUB_REPOSITORY}/issues"
+          revision() {
+            gh api "$pr" --jq '[.head.sha, .base.sha, .commits] | @tsv'
+          }
+
+          checked_revision=$(revision)
+          IFS=$'\t' read -r head base count <<< "$checked_revision"
+          if [[ "$head" != "$PR_HEAD_SHA" || -z "$base" || ! "$count" =~ ^[1-9][0-9]*$ ]]; then
+            echo 'Skipping warning cleanup because the PR revision could not be confirmed.'
+            exit 0
+          fi
+
+          # The signature action only reads one page. Confirm the complete live
+          # list before updating a warning, including the endpoint's commit cap.
+          if ! gh api --paginate --slurp "$pr/commits?per_page=100" |
+            jq -e --argjson count "$count" '
+              [.[][]] | length == $count and
+              all(.[]; .commit.verification.verified == true)
+            ' > /dev/null; then
+            echo 'Skipping warning cleanup because commit verification is incomplete.'
+            exit 0
+          fi
+
+          warnings=$(gh api --paginate --slurp "$issues/$PR_NUMBER/comments?per_page=100" |
+            jq -r '
+              .[][] | select(
+                .user.login == "github-actions[bot]" and
+                (.body | startswith("⚠️ This PR contains unsigned commits."))
+              ) | .id
+            ')
+
+          while IFS= read -r id; do
+            [[ -n "$id" ]] || continue
+            if [[ "$(revision)" != "$checked_revision" ]]; then
+              echo 'Skipping warning cleanup because the PR revision changed.'
+              exit 0
+            fi
+            gh api --method PATCH --silent "$issues/comments/$id" \
+              --raw-field "body=The unsigned-commit warning was resolved after GitHub verified all commit signatures for PR revision \`$head\`."
+          done <<< "$warnings"
