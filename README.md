@@ -40,7 +40,13 @@ This script searches for references like:
 - `XRPLF/actions/get-nproc@<hash>`
 - `XRPLF/actions/.github/workflows/pre-commit.yml@<hash>`
 
-Then updates them with the latest commit hash that modified the referenced directory.
+Then updates them with the latest commit hash that modified the referenced path
+or any local file it depends on
+(e.g. a reusable workflow called via `uses: ./.github/workflows/<other>.yml`,
+a local action called via `uses: ./<action>`, or a script in `.github/scripts/`).
+
+A reference is never moved to an older commit:
+if the current hash already descends from the computed one, it is kept as is.
 
 **Usage:**
 
