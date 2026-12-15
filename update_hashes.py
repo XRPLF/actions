@@ -34,7 +34,8 @@ from pathlib import Path
 
 ACTIONS_REPO_PATH = Path(__file__).resolve().parent
 SCRIPTS_DIR = ".github/scripts"
-LOCAL_USES = re.compile(r"uses:\s*\./([^\s@]+)")
+# Also matches commented-out lines, which only causes an extra bump.
+LOCAL_USES = re.compile(r"""uses:\s*["']?\./([^\s@"']+)""")
 
 
 def git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -50,9 +51,10 @@ def find_dependencies(path: str) -> set[str]:
     """
     Return `path` and every local path it depends on.
 
-    Only files are scanned:
-    `uses: ./...` inside a composite action refers to the caller's workspace,
-    and the action directory itself is already tracked as a whole.
+    Only files are scanned, not composite action directories:
+    relative paths in a composite action (`uses: ./...`, `.github/scripts/...`)
+    refer to the caller's workspace, not to this repository,
+    and the action's own files are already tracked via its directory.
     """
     dependencies = {path}
     pending = [path]
@@ -62,6 +64,9 @@ def find_dependencies(path: str) -> set[str]:
             continue
         content = file.read_text()
         found = set(LOCAL_USES.findall(content))
+        # Track the whole directory rather than individual scripts:
+        # it may bump more often than needed, but never misses a script
+        # sourced by another one.
         if f"{SCRIPTS_DIR}/" in content:
             found.add(SCRIPTS_DIR)
         pending += found - dependencies
