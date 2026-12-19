@@ -3,7 +3,9 @@
 # Synchronize important branches from a source repository into a destination repository. Missing
 # branches are always created. By default branches are fast-forwarded only, while a diverged branch
 # aborts the run. Force mode overwrites diverged branches with a force-push (using
-# --force-with-lease). Dry-run mode reports what would change without pushing anything.
+# --force-with-lease). A branch that needs no change is reported as up to date and is not pushed.
+# Dry-run mode reports what would change without pushing anything. Each fetch and push is retried up
+# to three times, and each attempt is bounded by a time limit.
 #
 # Configuration is supplied via environment variables:
 #
@@ -28,7 +30,8 @@
 #     0        All matched branches synchronized successfully (or a clean dry run was performed).
 #     non-zero Synchronization failed, and the run stopped at the first branch that could not be
 #              synchronized. Failures that git detects (an unreachable remote, a missing branch, a
-#              rejected push) exit with git's own status and message.
+#              rejected push) exit with git's own status and message once the retries are exhausted,
+#              and an attempt that exceeds its time limit is stopped and counts as a failure.
 
 set -euo pipefail
 
@@ -55,11 +58,19 @@ validate_config() {
     [ -n "${BRANCH_GLOB}" ] || die "BRANCH_GLOB must be a non-empty branch name or glob."
 }
 
-# Fetch the branches matching the glob from both remotes into local tracking refs. The '+' prefix
-# force-updates the tracking refs so they always reflect each remote.
+# Report whether two refs point at the same commit.
+# Args: <ref> <ref>
+# Returns: 0 if they do, 1 otherwise.
+same_commit() {
+    [ "$(git rev-parse "$1")" = "$(git rev-parse "$2")" ]
+}
+
+# Fetch the branches matching the glob from both remotes into local tracking refs, retrying on
+# failure. The '+' prefix force-updates the tracking refs so they always reflect each remote.
+# Returns: 0 on success; exits if the source fetch fails or matches no branches.
 fetch_branches() {
     echo "Fetching source branch(es): ${BRANCH_GLOB}"
-    git fetch --quiet "${SOURCE_REMOTE}" \
+    retry "${FETCH_TIMEOUT}" git fetch --quiet "${SOURCE_REMOTE}" \
         "+${BRANCH_REF}/${BRANCH_GLOB}:${SOURCE_REF}/${BRANCH_GLOB}"
 
     # A glob that matches no refs makes 'git fetch' succeed having fetched nothing, so a mistyped
@@ -69,14 +80,18 @@ fetch_branches() {
 
     # A branch that does not yet exist on the destination is expected: it is created below. A literal
     # branch name that is missing makes this fetch fail (a glob matching nothing succeeds), so
-    # failures are ignored here; a genuine problem such as an unreachable remote or an invalid token
-    # surfaces when pushing.
+    # failures are ignored here once the retries are exhausted; a genuine problem such as an
+    # unreachable remote or an invalid token surfaces when pushing.
     echo "Fetching destination branch(es): ${BRANCH_GLOB}"
-    git fetch --quiet "${DEST_REMOTE}" \
+    retry "${FETCH_TIMEOUT}" git fetch --quiet "${DEST_REMOTE}" \
         "+${BRANCH_REF}/${BRANCH_GLOB}:${DEST_REF}/${BRANCH_GLOB}" || true
 }
 
-# Synchronize a single already-fetched ref onto the destination.
+# Synchronize a single already-fetched ref onto the destination. A ref whose destination already
+# contains the source commit is reported as up to date and is not pushed.
+# Args: <ref> (the branch name, e.g. "release/1.0")
+# Returns: 0 on success, otherwise the exit status of the failed push; exits if the branch has
+#          diverged and FORCE is not set.
 sync_ref() {
     local ref="$1"
 
@@ -92,17 +107,27 @@ sync_ref() {
     # Overwrite diverged branches when force is enabled. The --force-with-lease flag guards against
     # clobbering destination commits that appeared after our fetch.
     if [ "${FORCE}" = "true" ]; then
+        if same_commit "${SOURCE_REF}/${ref}" "${DEST_REF}/${ref}"; then
+            echo "Up-to-date: ${ref}"
+            return
+        fi
         echo "Overwriting: ${ref}"
         push_ref "${ref}" --force-with-lease
         return
     fi
 
-    # Check out the destination branch and fast-forward it to the source.
+    # Check out the destination branch and fast-forward it to the source. If the destination already
+    # contains the source, the merge leaves HEAD in place and there is nothing to push.
     echo "Syncing: ${ref}"
     git checkout --quiet -B "${ref}" "${DEST_REF}/${ref}"
     git merge --ff-only "${SOURCE_REF}/${ref}" ||
         die "Branch '${ref}' has diverged and cannot be fast-forwarded; use FORCE to overwrite it."
-    git push "${PUSH_OPTS[@]+"${PUSH_OPTS[@]}"}" "${DEST_REMOTE}" "HEAD:${BRANCH_REF}/${ref}"
+    if same_commit HEAD "${DEST_REF}/${ref}"; then
+        echo "Up-to-date: ${ref}"
+        return
+    fi
+    retry "${PUSH_TIMEOUT}" git push "${PUSH_OPTS[@]+"${PUSH_OPTS[@]}"}" "${DEST_REMOTE}" \
+        "HEAD:${BRANCH_REF}/${ref}"
 }
 
 # Synchronize every ref that was fetched under SOURCE_REF (a glob may match several).

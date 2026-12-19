@@ -16,14 +16,44 @@ set_common_defaults() {
     FORCE="${FORCE:-false}"
 }
 
-# Push the given source ref to the destination. Reads the SOURCE_REF and REMOTE_REF_PREFIX globals
-# (the caller sets REMOTE_REF_PREFIX to "refs/heads" or "refs/tags") and the PUSH_OPTS global (e.g.
-# --dry-run). Any extra arguments (e.g. --force-with-lease) are inserted before the refspec.
+# Time limits, in seconds, for a single attempt of a git network operation. Git has no connect
+# timeout of its own, so without a limit a stalled connection hangs until curl gives up after five
+# minutes. Fetches get more time than pushes because every run starts from an empty repository and
+# downloads the full history of the source.
+# shellcheck disable=SC2034 # Used by the scripts that source this file.
+FETCH_TIMEOUT=120
+PUSH_TIMEOUT=60
+
+# Run a command up to three times, stopping at the first success. Each attempt is killed if it runs
+# longer than the given time limit, and a warning is logged before each retry. Retrying a push that
+# already landed is harmless, as git then reports that everything is up to date.
+# Args: <timeout-seconds> <command> [arg...]
+# Returns: 0 if an attempt succeeded, otherwise the exit status of the last attempt (124 if it timed
+#          out, or 137 if it then had to be killed).
+retry() {
+    local limit="$1" attempt status
+    shift
+    for attempt in 1 2 3; do
+        status=0
+        timeout --kill-after=10 "${limit}" "$@" || status=$?
+        [ "${status}" -ne 0 ] || return 0
+        [ "${attempt}" -lt 3 ] || break
+        echo "::warning::Attempt ${attempt} of 3 failed with status ${status}, retrying: $*" >&2
+        sleep 5
+    done
+    return "${status}"
+}
+
+# Push the given source ref to the destination, retrying on failure. Reads the SOURCE_REF and
+# REMOTE_REF_PREFIX globals (the caller sets REMOTE_REF_PREFIX to "refs/heads" or "refs/tags") and
+# the PUSH_OPTS global (e.g. --dry-run). Any extra arguments (e.g. --force-with-lease) are inserted
+# before the refspec.
 # Args: <ref> [git-push-option...]
+# Returns: 0 if the push succeeded, otherwise the exit status of the last attempt.
 push_ref() {
     local ref="$1"
     shift
-    git push "$@" "${PUSH_OPTS[@]+"${PUSH_OPTS[@]}"}" "${DEST_REMOTE}" \
+    retry "${PUSH_TIMEOUT}" git push "$@" "${PUSH_OPTS[@]+"${PUSH_OPTS[@]}"}" "${DEST_REMOTE}" \
         "${SOURCE_REF}/${ref}:${REMOTE_REF_PREFIX}/${ref}"
 }
 

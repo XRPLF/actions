@@ -3,7 +3,8 @@
 # Synchronize tags from a source repository into a destination repository. Missing tags are always
 # created. By default existing tags that match on both sides are a no-op, while a diverged tag (same
 # name, different object) aborts the run. Force mode overwrites diverged tags with a force-push
-# (using --force-with-lease). Dry-run mode reports what would change without pushing anything.
+# (using --force-with-lease). Dry-run mode reports what would change without pushing anything. Each
+# fetch and push is retried up to three times, and each attempt is bounded by a time limit.
 #
 # This script is intended to run after the branches have been synchronized (see sync-branches.sh),
 # so that tagged commits are already reachable from a branch in the destination before their tags
@@ -29,7 +30,8 @@
 #     0        All tags synchronized successfully (or a clean dry run was performed).
 #     non-zero Synchronization failed, and the run stopped at the first tag that could not be
 #              synchronized. Failures that git detects (an unreachable remote, a rejected push) exit
-#              with git's own status and message.
+#              with git's own status and message once the retries are exhausted, and an attempt that
+#              exceeds its time limit is stopped and counts as a failure.
 
 set -euo pipefail
 
@@ -53,13 +55,17 @@ REMOTE_REF_PREFIX="${TAG_REF}"
 # Fetch all tags from both remotes into local tracking refs. --no-tags suppresses git's automatic
 # tag-following, which would otherwise populate refs/tags/* locally as a side effect. That side
 # effect can cause the destination fetch to short-circuit (all objects already locally reachable via
-# refs/tags/*), leaving refs/remotes/dest-tags/ empty and making every tag appear as new.
+# refs/tags/*), leaving refs/remotes/dest-tags/ empty and making every tag appear as new. Each fetch
+# is retried on failure.
+# Returns: 0 on success; exits if either fetch fails.
 fetch_tags() {
     echo "Fetching tags from source."
-    git fetch --no-tags --quiet "${SOURCE_REMOTE}" "+${TAG_REF}/*:${SOURCE_REF}/*"
+    retry "${FETCH_TIMEOUT}" git fetch --no-tags --quiet "${SOURCE_REMOTE}" \
+        "+${TAG_REF}/*:${SOURCE_REF}/*"
 
     echo "Fetching tags from destination."
-    git fetch --no-tags --quiet "${DEST_REMOTE}" "+${TAG_REF}/*:${DEST_REF}/*"
+    retry "${FETCH_TIMEOUT}" git fetch --no-tags --quiet "${DEST_REMOTE}" \
+        "+${TAG_REF}/*:${DEST_REF}/*"
 }
 
 # Synchronize a single already-fetched tag onto the destination.

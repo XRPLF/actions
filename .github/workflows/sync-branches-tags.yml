@@ -1,8 +1,9 @@
 # This workflow can be used to synchronize branches and tags between two repositories. Existing
 # destination branches are fast-forwarded to match the source, and missing branches are created. A
-# branch that has diverged from the source is never overwritten; the run fails instead. A dry run
-# can be performed to report what would change. Tags are not synchronized unless sync_tags is
-# turned on, in which case they are synced after all branch jobs complete.
+# branch that has diverged from the source is never overwritten; the run fails instead. Branches
+# and tags that are already up to date are not pushed, and each fetch and push is retried when it
+# fails or stalls. A dry run can be performed to report what would change. Tags are not synchronized
+# unless sync_tags is turned on, in which case they are synced after all branch jobs complete.
 #
 # Authentication uses a GitHub App: every job mints its own installation token from the App
 # credentials, scoped to the source and destination repositories, and that token is revoked when the
@@ -99,6 +100,8 @@ jobs:
     name: Synchronize ${{ matrix.branch_glob }}
     needs: get-branch-globs
     runs-on: ubuntu-latest
+    # The script bounds and retries each git network operation; this is the limit for the whole run.
+    timeout-minutes: 10
     strategy:
       # Do not cancel the other branches if one fails; each branch is synchronized independently.
       fail-fast: false
@@ -139,6 +142,8 @@ jobs:
       - get-branch-globs
       - sync-branch-glob
     runs-on: ubuntu-latest
+    # The script bounds and retries each git network operation; this is the limit for the whole run.
+    timeout-minutes: 10
     steps:
       # Explicitly check out the current repository so we can reference the local files.
       - name: Checkout workflow repository
