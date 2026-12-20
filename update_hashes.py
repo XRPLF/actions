@@ -6,7 +6,12 @@ This script searches for references like:
   - XRPLF/actions/get-nproc@<hash>
   - XRPLF/actions/.github/workflows/pre-commit.yml@<hash>
 
-Then updates them with the latest commit hash that modified the referenced directory.
+Then updates them with the latest commit hash that modified the referenced path
+or any local file it depends on,
+i.e. anything it calls via `uses: ./<path>` (recursively) or `.github/scripts/`.
+
+A reference is never moved to an older commit:
+if the current hash already descends from the computed one, it is kept as is.
 
 Usage:
     # Show what would be updated, without writing any changes
@@ -24,31 +29,69 @@ import argparse
 import re
 import subprocess
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 
 ACTIONS_REPO_PATH = Path(__file__).resolve().parent
+SCRIPTS_DIR = ".github/scripts"
+# Also matches commented-out lines, which only causes an extra bump.
+LOCAL_USES = re.compile(r"""uses:\s*["']?\./([^\s@"']+)""")
 
 
-def get_latest_commit_for_path(repo_path: Path, target_path: str) -> str:
-    result = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(repo_path),
-            "log",
-            "-n",
-            "1",
-            "--pretty=format:%H",
-            "--",
-            target_path,
-        ],
+def git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(ACTIONS_REPO_PATH), *args],
         capture_output=True,
         text=True,
-        check=True,
+        check=check,
     )
-    commit_hash = result.stdout.strip()
-    assert commit_hash, "Git command failed to return a commit hash"
-    return commit_hash
+
+
+def find_dependencies(path: str) -> set[str]:
+    """
+    Return `path` and every local path it depends on.
+
+    Only files are scanned, not composite action directories:
+    relative paths in a composite action (`uses: ./...`, `.github/scripts/...`)
+    refer to the caller's workspace, not to this repository,
+    and the action's own files are already tracked via its directory.
+    """
+    dependencies = {path}
+    pending = [path]
+    while pending:
+        file = ACTIONS_REPO_PATH / pending.pop()
+        if not file.is_file():
+            continue
+        content = file.read_text()
+        found = set(LOCAL_USES.findall(content))
+        # Track the whole directory rather than individual scripts:
+        # it may bump more often than needed, but never misses a script
+        # sourced by another one.
+        if f"{SCRIPTS_DIR}/" in content:
+            found.add(SCRIPTS_DIR)
+        pending += found - dependencies
+        dependencies |= found
+    return dependencies
+
+
+@cache
+def get_latest_hash(action_path: str) -> str:
+    dependencies = find_dependencies(action_path)
+    if others := sorted(dependencies - {action_path}):
+        print(f"{action_path} also depends on: {', '.join(others)}")
+    commit_hash = git("log", "-n", "1", "--pretty=format:%H", "--", *dependencies)
+    assert commit_hash.stdout, "Git command failed to return a commit hash"
+    return commit_hash.stdout
+
+
+def is_ancestor(ancestor: str, descendant: str) -> bool:
+    result = git("merge-base", "--is-ancestor", ancestor, descendant, check=False)
+    # 0 means "is an ancestor", 1 means "is not", anything else is an error,
+    # most likely a commit missing from an outdated checkout.
+    assert result.returncode in (0, 1), (
+        f"{result.stderr.strip()}\nIs this checkout of XRPLF/actions up to date?"
+    )
+    return result.returncode == 0
 
 
 @dataclass(frozen=True)
@@ -98,21 +141,6 @@ def collect_all_references(
     return all_references
 
 
-def get_hash_mapping(
-    all_references: dict[Path, set[ActionReference]],
-) -> dict[str, str]:
-    hash_mapping: dict[str, str] = {}
-
-    for references in all_references.values():
-        for ref in references:
-            if ref.action_path in hash_mapping:
-                continue
-            hash_mapping[ref.action_path] = get_latest_commit_for_path(
-                ACTIONS_REPO_PATH, ref.action_path
-            )
-    return hash_mapping
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Update XRPLF/actions hash references in GitHub workflow/action YAML files"
@@ -128,7 +156,6 @@ def main() -> None:
     assert args.directory.is_dir(), "Provided path is not a directory"
 
     all_references = collect_all_references(args.directory)
-    hash_mapping = get_hash_mapping(all_references)
 
     # Update files
     files_modified = 0
@@ -143,8 +170,8 @@ def main() -> None:
         old_content = content
 
         for ref in references:
-            latest_hash = hash_mapping[ref.action_path]
-            if ref.current_hash == latest_hash:
+            latest_hash = get_latest_hash(ref.action_path)
+            if is_ancestor(latest_hash, ref.current_hash):
                 continue
 
             old_ref = ref.full_match
