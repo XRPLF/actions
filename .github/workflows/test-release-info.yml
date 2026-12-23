@@ -36,45 +36,58 @@ jobs:
         run: |
           failed=0
           while read -r visibility is_tag ref_name expected; do
-              actual="$(VISIBILITY="${visibility}" IS_TAG="${is_tag}" REF_NAME="${ref_name}" release-info/channel.sh)"
+              actual="$(VISIBILITY="${visibility}" IS_TAG="${is_tag}" REF_NAME="${ref_name}" release-info/channel.sh)" || actual=error
               if [[ "${actual}" != "${expected}" ]]; then
                   echo "::error::${visibility} ${is_tag} ${ref_name}: expected ${expected}, got ${actual}"
                   failed=1
               fi
           done <<'EOF'
+          internal false develop        error
+          internal true 3.2.0           stable-private
+          internal true 3.2.0-b1        error
+          internal true 3.2.0-rc1       rc-private
+          private false develop         error
+          private true  3.2.0           stable-private
+          private true  3.2.0+abc       error
+          private true  3.2.0-b1        error
+          private true  3.2.0-b1+abc    error
+          private true  3.2.0-custom-1  custom-private
+          private true  3.2.0-rc01      error
+          private true  3.2.0-rc1       rc-private
           public  false develop         develop
-          public  true  3.2.0           stable
+          public  true  03.2.0          error
           public  true  10.20.30        stable
-          public  true  3.2.0-rc1       rc
-          public  true  3.2.0-rc1+abc   rc
-          public  true  3.2.0-b0        beta
+          public  true  3.02.0          error
+          public  true  3.2.0           stable
+          public  true  3.2.0+abc       error
+          public  true  3.2.0-01        error
+          public  true  3.2.0-b         error
+          public  true  3.2.0-b0        error
+          public  true  3.2.0-b01       error
+          public  true  3.2.0-b1        beta
+          public  true  3.2.0-b1+a_b    error
+          public  true  3.2.0-b1+abc    error
           public  true  3.2.0-b12       beta
-          public  true  3.2.0-b1+abc    beta
-          public  true  3.2.0-b01       custom
-          public  true  3.2.0-rc        custom
-          public  true  3.2.0-hotfix1   custom
+          public  true  3.2.0-bugfix1   custom
           public  true  3.2.0-custom-1  custom
-          public  true  3.2.0-rc1-x     custom
-          public  true  3.2.0+abc       custom
-          public  true  3.2.0.1         custom
-          public  true  foo-rc1         custom
-          public  true  03.2.0          custom
-          public  true  3.02.0          custom
-          public  true  3.2.00          custom
-          public  true  3.2.0-rc0       rc
-          public  true  3.2.0-rc01      custom
-          public  true  3.2.0-rc1+a.b-c rc
-          public  true  3.2.0-rc1+      custom
-          public  true  3.2.0-rc1+a..b  custom
-          public  true  3.2.0-b1+a_b    custom
-          private false develop         private
-          private true  3.2.0           private
-          private true  3.2.0+abc       private
-          private true  3.2.0-rc1       private
-          private true  3.2.0-b1        private
-          private true  3.2.0-custom-1  private
-          internal true 3.2.0           private
-          internal true 3.2.0-rc1       private
+          public  true  3.2.0-custom..1 error
+          public  true  3.2.0-hotfix1   custom
+          public  true  3.2.0-rc        error
+          public  true  3.2.0-rc0       error
+          public  true  3.2.0-rc01      error
+          public  true  3.2.0-rc1       rc
+          public  true  3.2.0-rc1+      error
+          public  true  3.2.0-rc1+a..b  error
+          public  true  3.2.0-rc1+a.b-c error
+          public  true  3.2.0-rc1+abc   error
+          public  true  3.2.0-rc1-x     error
+          public  true  3.2.0-rc1.2     error
+          public  true  3.2.0-rc10      rc
+          public  true  3.2.0-rcfoo     custom
+          public  true  3.2.0.1         error
+          public  true  3.2.00          error
+          public  true  3.5.0-hotfix.1  custom
+          public  true  foo-rc1         error
           EOF
           exit "${failed}"
 

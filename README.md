@@ -10,8 +10,11 @@ Reusable workflows and actions for XRPLF repos
 - `get-nproc`: Retrieves the number of processing units available on the runner.
 - `prepare-runner`: Prepares the GitHub Actions runner environment for subsequent steps.
 - `print-build-env`: Prints environment related to the build process.
-- `release-info`: Derives the release channel (`stable`, `rc`, `beta`, `custom`, `develop` or `private`) and the package release number for a build.
-  Any build from a non-public repository is `private`, even a release tag.
+- `release-info`: Derives the release channel (`stable`, `rc`, `beta`, `custom` or `develop`) and the package release number for a build.
+  Any build from a non-public repository gets the suffix `-private`, even a release tag (for example `stable-private`).
+  A tag must be `X.Y.Z` (`stable`), `X.Y.Z-rcN` (`rc`), `X.Y.Z-bN` (`beta`), with N from 1, or have any other SemVer pre-release (`custom`, for example `X.Y.Z-custom-1`).
+  The action fails on any other tag: one that is not SemVer, one with build metadata (`+`), or one that looks like an rc or beta tag but is not one (for example `X.Y.Z-rc01`).
+  In a non-public repository, an untagged build or a beta tag fails the action.
 
 ## Available Git Actions
 
