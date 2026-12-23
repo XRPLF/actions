@@ -32,6 +32,13 @@ jobs:
           CHANNEL: ${{ steps.release_info.outputs.channel }}
         run: test "${CHANNEL}" = develop
 
+      - name: Confirm the script refuses to run without assertions
+        run: |
+          if VISIBILITY=public IS_TAG=true REF_NAME=3.2.0 PYTHONOPTIMIZE=1 release-info/channel.py; then
+              echo "::error::channel.py ran with PYTHONOPTIMIZE=1"
+              exit 1
+          fi
+
       - name: Confirm each tag maps to its channel
         run: |
           failed=0
